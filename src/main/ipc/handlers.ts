@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import type { OpenDialogOptions, SaveDialogOptions } from 'electron';
 import { execFile, spawn } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { AITool, ManualToolInput, ScanSettings, ToolActionResult } from '@shared/aiTool';
@@ -9,6 +10,9 @@ import { scanProcesses, type ProcessInfo } from '../scanner/processes';
 import { configStore } from '../storage/configStore';
 
 const execFileAsync = promisify(execFile);
+const allowedLaunchExtensions = new Set(['.exe', '.bat', '.cmd', '.lnk']);
+const dangerousPathPattern = /[\u0000-\u001f<>|?*]/;
+const allowedLocalWebHosts = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 function normalizePath(value: string | undefined): string | undefined {
   return value ? path.normalize(value).toLowerCase() : undefined;
@@ -60,28 +64,66 @@ function getCandidateProcesses(tool: AITool, processes: ProcessInfo[]): ProcessI
   return exactNameMatches.length === 1 ? exactNameMatches : [];
 }
 
+function normalizeLocalWebUrl(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const withProtocol = /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(trimmed) ? trimmed : `http://${trimmed}`;
+  try {
+    const parsed = new URL(withProtocol);
+    const host = parsed.hostname.toLowerCase();
+    if (!['http:', 'https:'].includes(parsed.protocol)) {
+      return null;
+    }
+
+    if (!allowedLocalWebHosts.has(host)) {
+      return null;
+    }
+
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function isSafeLaunchPath(filePath: string | undefined): filePath is string {
+  if (!filePath || dangerousPathPattern.test(filePath) || !path.isAbsolute(filePath)) {
+    return false;
+  }
+
+  const extension = path.extname(filePath).toLowerCase();
+  return allowedLaunchExtensions.has(extension) && fs.existsSync(filePath);
+}
+
+function getSafeLaunchArgs(args: string[] | undefined): string[] {
+  return (args ?? []).filter((arg) => !/[\u0000-\u001f<>|&;`$]/.test(arg));
+}
+
 async function launchTool(tool: AITool): Promise<ToolActionResult> {
   const launchCommand = tool.launchCommand;
   const executablePath = launchCommand?.command ?? tool.executablePath;
-  if (!executablePath) {
+  if (!isSafeLaunchPath(executablePath)) {
     return {
       ok: false,
-      message: '没有可启动的可执行文件路径。'
+      message: '没有可安全启动的本地可执行文件路径。'
     };
   }
 
-  if (path.extname(executablePath).toLowerCase() === '.lnk') {
+  const extension = path.extname(executablePath).toLowerCase();
+  if (extension === '.lnk' || extension === '.bat' || extension === '.cmd') {
     const errorMessage = await shell.openPath(executablePath);
     return errorMessage
       ? { ok: false, message: errorMessage }
       : {
           ok: true,
-          message: '已通过快捷方式启动。'
+          message: `已尝试启动 ${tool.name}。`
         };
   }
 
   try {
-    const child = spawn(executablePath, launchCommand?.args ?? [], {
+    const child = spawn(executablePath, getSafeLaunchArgs(launchCommand?.args), {
       cwd: launchCommand?.cwd ?? getFolderPath(tool),
       detached: true,
       stdio: 'ignore',
@@ -154,8 +196,13 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('tool:stop', async (_event, tool: AITool) => stopTool(tool));
 
   ipcMain.handle('tool:openWeb', async (_event, url: string): Promise<ToolActionResult> => {
+    const safeUrl = normalizeLocalWebUrl(url);
+    if (!safeUrl) {
+      return { ok: false, message: '只允许打开 localhost 或 127.0.0.1 的 http/https 地址。' };
+    }
+
     try {
-      await shell.openExternal(url);
+      await shell.openExternal(safeUrl);
       return { ok: true, message: '已打开网页控制台。' };
     } catch (error) {
       return { ok: false, message: error instanceof Error ? error.message : String(error) };
@@ -164,7 +211,7 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('tool:openFolder', async (_event, tool: AITool): Promise<ToolActionResult> => {
     const folderPath = getFolderPath(tool);
-    if (!folderPath) {
+    if (!folderPath || !path.isAbsolute(folderPath)) {
       return { ok: false, message: '没有可打开的本地目录。' };
     }
 

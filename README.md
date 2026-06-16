@@ -1,121 +1,91 @@
 # AI Hub Manager
 
-AI Hub Manager 是一个 Windows 优先的本地 AI 工具管理器。它会扫描本机常见 AI 桌面应用、模型服务、端口服务、Docker 容器和开发工具，并在一个 Electron 桌面面板里统一展示状态、路径、端口、模型和常用操作。
+一个用于 Windows 的本地 AI 工具管理器，可以扫描、管理和启动 Ollama、LM Studio、Open WebUI、ComfyUI、Stable Diffusion 等本地 AI 工具。
 
-第一版目标是可运行、可扫描、可展示、可管理。所有数据只保存在本地 JSON 文件，不上传服务器。
+## 下载方式
+
+前往 GitHub 右侧 **Releases** 下载最新版：
+
+- 下载 `AI Hub Manager Setup.exe` 安装版
+- 或下载 `AI Hub Manager Portable.exe` 免安装版
+- 或下载 `.zip` 压缩包，解压后直接运行
+
+## 安装方式
+
+- 安装版：双击 `AI Hub Manager Setup.exe`，按安装向导完成安装。
+- 免安装版：下载 portable 版本后直接运行。
+- ZIP 版本：解压后运行 `AI Hub Manager.exe`。
 
 ## 功能列表
 
-- 启动时自动扫描一次，也可手动重新扫描。
-- 自动检测常见安装路径、进程、命令、端口和 Docker 容器。
-- Ollama 在线时调用 `http://localhost:11434/api/tags` 获取本地模型列表。
-- LM Studio 端口在线时探测 OpenAI-compatible API `http://localhost:1234/v1/models`。
-- 支持打开网页控制台、打开本地目录、启动可执行文件。
-- 停止进程前由 UI 确认，主进程优先按可执行路径、安装路径或唯一进程名匹配，避免粗暴强杀所有同名进程。
-- 支持手动添加无法自动检测的工具。
-- 支持自定义扫描路径和端口。
-- 支持导出/导入本地配置 JSON。
-- UI 支持搜索、类型筛选和状态筛选。
+- 自动扫描本机 AI 工具
+- 检测运行状态
+- 检测端口
+- 检测本地模型
+- 启动工具
+- 停止工具
+- 打开 Web UI
+- 手动添加工具
+- 导入/导出配置
 
-## 支持检测的 AI 工具
+## 支持检测的工具
 
-当前 MVP 已内置以下检测逻辑：
+- Ollama：命令、进程、`11434` 端口、`/api/tags` 模型列表
+- LM Studio：常见安装路径、进程、`1234` OpenAI-compatible API
+- Open WebUI：`3000`、`8080` 端口和 Docker 容器
+- ComfyUI：`8188` 端口、目录名和 Python 命令行
+- Stable Diffusion WebUI / AUTOMATIC1111：`7860` 端口、目录名和启动脚本
+- Fooocus：`7865` 端口和常见目录
+- Pinokio、AnythingLLM、Jan、Cherry Studio
+- Cursor、VS Code 等开发 AI 工具
 
-- Ollama
-  - `ollama` 命令
-  - `ollama.exe` 进程
-  - 默认端口 `11434`
-  - `/api/tags` 模型列表
-- LM Studio
-  - 常见安装路径
-  - `LM Studio.exe` 进程
-  - 默认端口 `1234`
-  - `/v1/models` OpenAI-compatible API
-- Open WebUI
-  - 常见端口 `3000`、`8080`
-  - Docker 容器名或镜像名包含 `open-webui`
-- ComfyUI
-  - 常见目录名 `ComfyUI`
-  - `python` 进程命令行包含 `ComfyUI`
-  - 默认端口 `8188`
-- Stable Diffusion WebUI / AUTOMATIC1111
-  - 常见目录名 `stable-diffusion-webui`
-  - `python` 进程命令行包含 `launch.py`、`webui-user`、`automatic1111`
-  - 默认端口 `7860`
-- Fooocus
-  - 常见目录名 `Fooocus`
-  - 默认端口 `7865`
-- Pinokio
-  - 常见安装路径
-  - `Pinokio` 进程
-- AnythingLLM
-  - 常见安装路径
-  - Docker 容器名或镜像名包含 `anythingllm`
-  - 默认端口 `3001`
-- Jan
-  - 常见安装路径
-  - `Jan` 进程
-  - 预留本地端口 `1337`
-- Cherry Studio
-  - 常见安装路径
-  - `Cherry Studio` 进程
-- Cursor / VS Code
-  - 常见安装路径
-  - 相关进程
-  - 只做应用检测，不读取隐私配置
+## 截图
 
-## 安装方法
+截图待补充：`docs/screenshots/main.png`
+
+## 本地开发
 
 ```bash
 npm install
-```
-
-## 运行方法
-
-```bash
 npm run dev
-```
-
-开发模式会启动 Electron 桌面窗口。启动后默认自动扫描一次。
-
-## 构建方法
-
-```bash
 npm run build
+npm run dist:win
 ```
 
-## 打包方法
+常用脚本：
+
+- `npm run dev`：启动 Electron + Vite 开发模式
+- `npm run build`：构建前端和 Electron 主进程
+- `npm run dist:win`：生成 Windows 安装包、portable 免安装版和 ZIP 包
+
+## 发布新版本
+
+项目使用 GitHub Actions 自动发布 Windows 桌面端构建产物。发布步骤见 [docs/RELEASE.md](docs/RELEASE.md)。
+
+简版流程：
 
 ```bash
-npm run package
+git add .
+git commit -m "chore: release v0.1.0"
+git tag v0.1.0
+git push origin main --tags
 ```
 
-当前 `package` 使用 `electron-builder --dir` 生成未压缩的本地应用目录，输出在 `release/` 下。脚本内已设置 Electron 下载镜像并关闭签名自动探测，减少 Windows 环境下打包卡在 GitHub 下载的概率。后续需要安装包时可以改为直接运行 `electron-builder`。
+推送 `v*.*.*` 标签后，GitHub Actions 会在 `windows-latest` 上运行构建，并把安装包、portable 和 ZIP 上传到 GitHub Release。
 
-## 本地配置与隐私说明
+## 隐私与安全
 
-- 配置文件保存在 Electron 的 `userData/ai-hub-manager/config.json`。
-- 不上传任何数据到服务器。
+- 所有数据只保存在本地 Electron `userData/ai-hub-manager/config.json`。
+- 不上传扫描结果到服务器。
 - 不读取、不展示 API Key 明文。
-- 对 Cursor、VS Code、Cherry Studio 等工具只检测安装路径和进程，不读取个人配置。
-- 进程扫描会在本机读取进程名、可执行路径和命令行，用于判断工具是否运行。扫描结果只用于本地 UI 展示和本地配置缓存。
+- Cursor、VS Code、Cherry Studio 等工具只检测安装路径和进程，不读取个人配置。
+- 打开网页时仅允许 `localhost`、`127.0.0.1`、`::1` 的 `http/https` 地址，禁止 `file://`、`cmd://`、`powershell://` 等协议。
+- 启动工具时只启动本地可执行文件或已知脚本文件路径，不支持执行任意 shell 字符串。
 
-## 下一步测试建议
+## Roadmap
 
-1. 运行 `npm run dev`，确认应用能打开。
-2. 如果已安装 Ollama，先执行 `ollama serve` 或打开 Ollama，再点击“重新扫描”。
-3. 在工具列表中确认 Ollama 状态为“在线”，并显示模型数量和模型名称。
-4. 启动 LM Studio 的 Local Server，确认 `1234` 端口检测和模型接口状态。
-5. 启动 ComfyUI 或 Stable Diffusion WebUI，确认 `8188` 或 `7860` 端口检测。
-6. 打开“手动添加”，添加一个本地服务地址，例如 `http://localhost:8000`，确认能保存并展示。
-7. 在“设置”里添加自定义扫描路径和端口，再重新扫描。
-8. 测试导出和导入配置 JSON。
-
-## 后续计划
-
-- 增加工具级别的自定义启动参数。
-- 增加 Docker 容器启动/停止操作。
-- 增加配置文件存在性检测，但继续避免读取 API Key 明文。
-- 增加 macOS / Linux 扫描适配。
-- 增加系统托盘、后台扫描和变更提醒。
-- 增加检测规则插件化，方便社区贡献新的 AI 工具适配。
+- 自动更新
+- macOS 支持
+- Linux 支持
+- 插件市场
+- 更多 AI 工具识别规则

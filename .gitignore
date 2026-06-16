@@ -2,7 +2,9 @@ node_modules
 out
 dist
 release
+dist-electron
 .vite
 *.log
+.env
 *.local
 .DS_Store
