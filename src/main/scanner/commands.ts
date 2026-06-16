@@ -32,8 +32,8 @@ export async function runCommand(
 
 export async function findCommandPath(command: string): Promise<string | undefined> {
   try {
-    const lookup = process.platform === 'win32' ? 'where.exe' : 'command';
-    const args = process.platform === 'win32' ? [command] : ['-v', command];
+    const lookup = process.platform === 'win32' ? 'where.exe' : 'which';
+    const args = [command];
     const result = await runCommand(lookup, args, 2500);
     return result.stdout
       .split(/\r?\n/)

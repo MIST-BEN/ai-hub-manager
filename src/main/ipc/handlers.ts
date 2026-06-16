@@ -10,8 +10,10 @@ import { scanProcesses, type ProcessInfo } from '../scanner/processes';
 import { configStore } from '../storage/configStore';
 
 const execFileAsync = promisify(execFile);
-const allowedLaunchExtensions = new Set(['.exe', '.bat', '.cmd', '.lnk']);
-const dangerousPathPattern = /[\u0000-\u001f<>|?*]/;
+const windowsLaunchExtensions = new Set(['.exe', '.bat', '.cmd', '.lnk']);
+const shellOpenExtensions = new Set(['.lnk', '.bat', '.cmd', '.app']);
+const dangerousWindowsPathPattern = /[\u0000-\u001f<>|?*]/;
+const dangerousUnixPathPattern = /[\u0000-\u001f]/;
 const allowedLocalWebHosts = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 function normalizePath(value: string | undefined): string | undefined {
@@ -24,7 +26,7 @@ function getOwnerWindow(): BrowserWindow | undefined {
 
 function getFolderPath(tool: AITool): string | undefined {
   if (tool.installPath) {
-    return tool.installPath;
+    return path.extname(tool.installPath).toLowerCase() === '.app' ? path.dirname(tool.installPath) : tool.installPath;
   }
 
   if (tool.executablePath && path.isAbsolute(tool.executablePath)) {
@@ -88,17 +90,55 @@ function normalizeLocalWebUrl(rawUrl: string): string | null {
   }
 }
 
+function hasDangerousPathChars(filePath: string): boolean {
+  return process.platform === 'win32' ? dangerousWindowsPathPattern.test(filePath) : dangerousUnixPathPattern.test(filePath);
+}
+
 function isSafeLaunchPath(filePath: string | undefined): filePath is string {
-  if (!filePath || dangerousPathPattern.test(filePath) || !path.isAbsolute(filePath)) {
+  if (!filePath || hasDangerousPathChars(filePath) || !path.isAbsolute(filePath)) {
     return false;
   }
 
-  const extension = path.extname(filePath).toLowerCase();
-  return allowedLaunchExtensions.has(extension) && fs.existsSync(filePath);
+  try {
+    const stats = fs.statSync(filePath);
+    const extension = path.extname(filePath).toLowerCase();
+
+    if (process.platform === 'win32') {
+      return stats.isFile() && windowsLaunchExtensions.has(extension);
+    }
+
+    if (process.platform === 'darwin' && extension === '.app') {
+      return stats.isDirectory();
+    }
+
+    if (!stats.isFile()) {
+      return false;
+    }
+
+    if (process.platform === 'linux') {
+      return (stats.mode & 0o111) !== 0;
+    }
+
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function getSafeLaunchArgs(args: string[] | undefined): string[] {
   return (args ?? []).filter((arg) => !/[\u0000-\u001f<>|&;`$]/.test(arg));
+}
+
+function getSafeCwd(cwd: string | undefined): string | undefined {
+  if (!cwd || hasDangerousPathChars(cwd) || !path.isAbsolute(cwd)) {
+    return undefined;
+  }
+
+  try {
+    return fs.statSync(cwd).isDirectory() ? cwd : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 async function launchTool(tool: AITool): Promise<ToolActionResult> {
@@ -107,33 +147,33 @@ async function launchTool(tool: AITool): Promise<ToolActionResult> {
   if (!isSafeLaunchPath(executablePath)) {
     return {
       ok: false,
-      message: '没有可安全启动的本地可执行文件路径。'
+      message: 'No safe local executable path was found for this tool.'
     };
   }
 
   const extension = path.extname(executablePath).toLowerCase();
-  if (extension === '.lnk' || extension === '.bat' || extension === '.cmd') {
+  if (shellOpenExtensions.has(extension)) {
     const errorMessage = await shell.openPath(executablePath);
     return errorMessage
       ? { ok: false, message: errorMessage }
       : {
           ok: true,
-          message: `已尝试启动 ${tool.name}。`
+          message: `Started ${tool.name}.`
         };
   }
 
   try {
     const child = spawn(executablePath, getSafeLaunchArgs(launchCommand?.args), {
-      cwd: launchCommand?.cwd ?? getFolderPath(tool),
+      cwd: getSafeCwd(launchCommand?.cwd) ?? getSafeCwd(getFolderPath(tool)),
       detached: true,
       stdio: 'ignore',
-      windowsHide: false
+      windowsHide: process.platform === 'win32'
     });
     child.unref();
 
     return {
       ok: true,
-      message: `已尝试启动 ${tool.name}。`
+      message: `Started ${tool.name}.`
     };
   } catch (error) {
     return {
@@ -143,28 +183,49 @@ async function launchTool(tool: AITool): Promise<ToolActionResult> {
   }
 }
 
+async function stopProcessByPid(pid: number): Promise<void> {
+  if (process.platform === 'win32') {
+    await execFileAsync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `Stop-Process -Id ${pid} -ErrorAction Stop`], {
+      timeout: 5000,
+      windowsHide: true
+    });
+    return;
+  }
+
+  process.kill(pid, 'SIGTERM');
+}
+
 async function stopTool(tool: AITool): Promise<ToolActionResult> {
   const processes = await scanProcesses();
   const candidates = getCandidateProcesses(tool, processes);
   if (candidates.length === 0) {
     return {
       ok: false,
-      message: '没有找到可安全匹配的相关进程，因此未执行停止操作。'
+      message: 'No safely matched related process was found, so nothing was stopped.'
     };
   }
 
   const affectedProcessIds: number[] = [];
+  const errors: string[] = [];
   for (const processInfo of candidates) {
-    await execFileAsync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `Stop-Process -Id ${processInfo.pid} -ErrorAction Stop`], {
-      timeout: 5000,
-      windowsHide: true
-    });
-    affectedProcessIds.push(processInfo.pid);
+    try {
+      await stopProcessByPid(processInfo.pid);
+      affectedProcessIds.push(processInfo.pid);
+    } catch (error) {
+      errors.push(`${processInfo.pid}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  if (affectedProcessIds.length === 0) {
+    return {
+      ok: false,
+      message: errors.length > 0 ? `Failed to stop matched processes: ${errors.join('; ')}` : 'No process was stopped.'
+    };
   }
 
   return {
     ok: true,
-    message: `已停止 ${affectedProcessIds.length} 个相关进程。`,
+    message: `Stopped ${affectedProcessIds.length} related process(es).`,
     affectedProcessIds
   };
 }
@@ -198,12 +259,12 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('tool:openWeb', async (_event, url: string): Promise<ToolActionResult> => {
     const safeUrl = normalizeLocalWebUrl(url);
     if (!safeUrl) {
-      return { ok: false, message: '只允许打开 localhost 或 127.0.0.1 的 http/https 地址。' };
+      return { ok: false, message: 'Only local http/https URLs on localhost, 127.0.0.1, or ::1 can be opened.' };
     }
 
     try {
       await shell.openExternal(safeUrl);
-      return { ok: true, message: '已打开网页控制台。' };
+      return { ok: true, message: 'Opened web console.' };
     } catch (error) {
       return { ok: false, message: error instanceof Error ? error.message : String(error) };
     }
@@ -211,45 +272,45 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('tool:openFolder', async (_event, tool: AITool): Promise<ToolActionResult> => {
     const folderPath = getFolderPath(tool);
-    if (!folderPath || !path.isAbsolute(folderPath)) {
-      return { ok: false, message: '没有可打开的本地目录。' };
+    if (!folderPath || !path.isAbsolute(folderPath) || !fs.existsSync(folderPath)) {
+      return { ok: false, message: 'No local folder is available for this tool.' };
     }
 
     const errorMessage = await shell.openPath(folderPath);
-    return errorMessage ? { ok: false, message: errorMessage } : { ok: true, message: '已打开目录。' };
+    return errorMessage ? { ok: false, message: errorMessage } : { ok: true, message: 'Opened folder.' };
   });
 
   ipcMain.handle('config:export', async (): Promise<ToolActionResult> => {
     const owner = getOwnerWindow();
     const options: SaveDialogOptions = {
-      title: '导出 AI Hub Manager 配置',
+      title: 'Export AI Hub Manager config',
       defaultPath: 'ai-hub-manager-config.json',
-      filters: [{ name: 'JSON 配置', extensions: ['json'] }]
+      filters: [{ name: 'JSON config', extensions: ['json'] }]
     };
     const result = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options);
 
     if (result.canceled || !result.filePath) {
-      return { ok: false, message: '已取消导出。' };
+      return { ok: false, message: 'Export canceled.' };
     }
 
     await configStore.exportTo(result.filePath);
-    return { ok: true, message: `已导出到 ${result.filePath}` };
+    return { ok: true, message: `Exported to ${result.filePath}` };
   });
 
   ipcMain.handle('config:import', async (): Promise<ToolActionResult> => {
     const owner = getOwnerWindow();
     const options: OpenDialogOptions = {
-      title: '导入 AI Hub Manager 配置',
-      filters: [{ name: 'JSON 配置', extensions: ['json'] }],
+      title: 'Import AI Hub Manager config',
+      filters: [{ name: 'JSON config', extensions: ['json'] }],
       properties: ['openFile']
     };
     const result = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options);
 
     if (result.canceled || !result.filePaths[0]) {
-      return { ok: false, message: '已取消导入。' };
+      return { ok: false, message: 'Import canceled.' };
     }
 
     await configStore.importFrom(result.filePaths[0]);
-    return { ok: true, message: '配置已导入。' };
+    return { ok: true, message: 'Config imported.' };
   });
 }

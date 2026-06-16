@@ -65,7 +65,7 @@ export async function detectOllama(context: ScannerContext) {
       launchCommand: executablePath
         ? {
             command: executablePath,
-            args: path.basename(executablePath).toLowerCase() === 'ollama.exe' ? ['serve'] : []
+            args: path.basename(executablePath).toLowerCase().startsWith('ollama') && !executablePath.toLowerCase().endsWith('.app') ? ['serve'] : []
           }
         : undefined
     })
