@@ -88,6 +88,7 @@
     "linux": {
       "artifactName": "${productName}-${version}-linux-${arch}.${ext}",
       "category": "Utility",
+      "maintainer": "AI Hub Manager Contributors <noreply@github.com>",
       "target": [
         {
           "target": "AppImage",
