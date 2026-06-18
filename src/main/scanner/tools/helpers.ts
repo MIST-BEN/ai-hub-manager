@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { AITool, AIToolCategory, AIToolStatus } from '@shared/aiTool';
+import type { AITool, AIToolCategory, AIToolKind, AIToolStatus } from '@shared/aiTool';
 import type { DetectedApp } from '../apps';
 import type { ProcessInfo } from '../processes';
 
@@ -60,12 +60,15 @@ export function createTool(input: {
   name: string;
   category: AIToolCategory;
   status: AIToolStatus;
+  kind?: AIToolKind;
   scannedAt: string;
   installPath?: string;
   executablePath?: string;
+  configPath?: string;
   processName?: string;
   ports?: number[];
   urls?: string[];
+  documentationUrl?: string;
   version?: string;
   models?: string[];
   actions?: Partial<AITool['actions']>;
@@ -79,11 +82,14 @@ export function createTool(input: {
     name: input.name,
     category: input.category,
     status: input.status,
+    kind: input.kind,
     installPath: input.installPath,
     executablePath: input.executablePath,
+    configPath: input.configPath,
     processName: input.processName,
     ports: input.ports,
     urls: input.urls,
+    documentationUrl: input.documentationUrl,
     version: input.version,
     models: input.models,
     source: 'auto',
@@ -91,7 +97,8 @@ export function createTool(input: {
       launch: Boolean(input.actions?.launch),
       stop: Boolean(input.actions?.stop),
       openWeb: Boolean(input.actions?.openWeb),
-      openFolder: Boolean(input.actions?.openFolder)
+      openFolder: Boolean(input.actions?.openFolder),
+      openTerminal: Boolean(input.actions?.openTerminal)
     },
     lastDetectedAt: input.scannedAt,
     notes: input.notes,

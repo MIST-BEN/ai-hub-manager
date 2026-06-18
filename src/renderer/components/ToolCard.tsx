@@ -7,6 +7,7 @@ type ToolCardProps = {
   onStop: (tool: AITool) => void;
   onOpenWeb: (tool: AITool) => void;
   onOpenFolder: (tool: AITool) => void;
+  onOpenTerminal: (tool: AITool) => void;
   onRefresh: () => void;
   onRemove: (tool: AITool) => void;
 };
@@ -15,7 +16,10 @@ function valueOrEmpty(value: string | undefined): string {
   return value || '未检测到';
 }
 
-export default function ToolCard({ tool, onLaunch, onStop, onOpenWeb, onOpenFolder, onRefresh, onRemove }: ToolCardProps) {
+export default function ToolCard({ tool, onLaunch, onStop, onOpenWeb, onOpenFolder, onOpenTerminal, onRefresh, onRemove }: ToolCardProps) {
+  const isCliAgent = tool.kind === 'cli-agent';
+  const primaryPath = tool.configPath ?? tool.installPath ?? tool.executablePath;
+
   return (
     <article className="tool-card">
       <div className="tool-card-head">
@@ -31,16 +35,16 @@ export default function ToolCard({ tool, onLaunch, onStop, onOpenWeb, onOpenFold
 
       <div className="tool-meta">
         <div>
-          <span>路径</span>
-          <strong title={tool.installPath ?? tool.executablePath}>{valueOrEmpty(tool.installPath ?? tool.executablePath)}</strong>
+          <span>{isCliAgent ? '命令 / 配置' : '路径'}</span>
+          <strong title={primaryPath}>{valueOrEmpty(primaryPath)}</strong>
         </div>
         <div>
-          <span>端口</span>
-          <strong>{tool.ports?.length ? tool.ports.join(', ') : '未设置'}</strong>
+          <span>{isCliAgent ? '版本' : '端口'}</span>
+          <strong>{isCliAgent ? valueOrEmpty(tool.version) : tool.ports?.length ? tool.ports.join(', ') : '未设置'}</strong>
         </div>
         <div>
-          <span>进程</span>
-          <strong>{valueOrEmpty(tool.processName)}</strong>
+          <span>{isCliAgent ? '文档' : '进程'}</span>
+          <strong title={tool.documentationUrl ?? tool.processName}>{valueOrEmpty(isCliAgent ? tool.documentationUrl : tool.processName)}</strong>
         </div>
         <div>
           <span>更新时间</span>
@@ -87,18 +91,27 @@ export default function ToolCard({ tool, onLaunch, onStop, onOpenWeb, onOpenFold
       {tool.notes ? <p className="tool-notes">{tool.notes}</p> : null}
 
       <div className="tool-actions">
-        <button className="button small" onClick={() => onLaunch(tool)} disabled={!tool.actions.launch}>
-          启动
-        </button>
-        <button className="button small danger" onClick={() => onStop(tool)} disabled={!tool.actions.stop}>
-          停止
-        </button>
-        <button className="button small" onClick={() => onOpenWeb(tool)} disabled={!tool.actions.openWeb}>
-          打开网页
-        </button>
+        {!isCliAgent ? (
+          <>
+            <button className="button small" onClick={() => onLaunch(tool)} disabled={!tool.actions.launch}>
+              启动
+            </button>
+            <button className="button small danger" onClick={() => onStop(tool)} disabled={!tool.actions.stop}>
+              停止
+            </button>
+            <button className="button small" onClick={() => onOpenWeb(tool)} disabled={!tool.actions.openWeb}>
+              打开网页
+            </button>
+          </>
+        ) : null}
         <button className="button small" onClick={() => onOpenFolder(tool)} disabled={!tool.actions.openFolder}>
           打开文件夹
         </button>
+        {isCliAgent ? (
+          <button className="button small" onClick={() => onOpenTerminal(tool)} disabled={!tool.actions.openTerminal}>
+            打开终端
+          </button>
+        ) : null}
         <button className="button small ghost" onClick={onRefresh}>
           重新检测
         </button>

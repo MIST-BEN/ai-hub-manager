@@ -38,6 +38,7 @@ function createManualTool(input: ManualToolInput): AITool {
     name: input.name.trim(),
     category: input.category,
     status: 'unknown',
+    kind: 'manual',
     executablePath: input.executablePath?.trim() || undefined,
     installPath: input.executablePath ? path.dirname(input.executablePath) : undefined,
     ports: cleanPorts,
@@ -48,7 +49,8 @@ function createManualTool(input: ManualToolInput): AITool {
       launch: Boolean(input.executablePath),
       stop: false,
       openWeb: cleanUrls.length > 0,
-      openFolder: Boolean(input.executablePath)
+      openFolder: Boolean(input.executablePath),
+      openTerminal: false
     },
     lastDetectedAt: now()
   };

@@ -7,15 +7,18 @@ export type AIToolCategory =
   | 'Runtime'
   | 'Other';
 
-export type AIToolStatus = 'online' | 'offline' | 'installed' | 'unknown';
+export type AIToolStatus = 'online' | 'offline' | 'installed' | 'unknown' | 'not-installed';
 
 export type AIToolSource = 'auto' | 'manual';
+
+export type AIToolKind = 'service' | 'desktop' | 'cli-agent' | 'manual';
 
 export type AIToolActionFlags = {
   launch?: boolean;
   stop?: boolean;
   openWeb?: boolean;
   openFolder?: boolean;
+  openTerminal?: boolean;
 };
 
 export type ToolLaunchCommand = {
@@ -29,11 +32,14 @@ export type AITool = {
   name: string;
   category: AIToolCategory;
   status: AIToolStatus;
+  kind?: AIToolKind;
   installPath?: string;
   executablePath?: string;
+  configPath?: string;
   processName?: string;
   ports?: number[];
   urls?: string[];
+  documentationUrl?: string;
   version?: string;
   models?: string[];
   source: AIToolSource;
@@ -74,6 +80,7 @@ export type ScanSummary = {
   offlineOrUnknownTools: number;
   localModels: number;
   dockerContainers: number;
+  modelFiles?: number;
 };
 
 export type ScanResult = {
@@ -83,6 +90,44 @@ export type ScanResult = {
   durationMs: number;
   dockerContainers: DockerContainerInfo[];
   commandStatus: CommandInfo[];
+  errors: string[];
+};
+
+export type LocalModelFormat = 'gguf' | 'safetensors' | 'ckpt';
+
+export type LocalModelFile = {
+  id: string;
+  sourceToolId?: string;
+  sourceToolName: string;
+  detectedBy: 'api' | 'file';
+  fileName: string;
+  filePath?: string;
+  directory?: string;
+  format?: LocalModelFormat;
+  sizeBytes?: number;
+  modelName?: string;
+  architecture?: string;
+  quantization?: string;
+  parameterSize?: string;
+  metadata?: Record<string, string | number | boolean>;
+  error?: string;
+};
+
+export type ModelScanDirectoryResult = {
+  id: string;
+  sourceToolId?: string;
+  sourceToolName: string;
+  directory?: string;
+  status: 'api' | 'scanned' | 'missing' | 'error';
+  models: LocalModelFile[];
+  error?: string;
+};
+
+export type ModelScanResult = {
+  models: LocalModelFile[];
+  directories: ModelScanDirectoryResult[];
+  scannedAt: string;
+  durationMs: number;
   errors: string[];
 };
 

@@ -52,9 +52,12 @@ xattr -dr com.apple.quarantine "/Applications/AI Hub Manager.app"
 - 检测运行状态
 - 检测常见本地服务端口
 - 检测 Ollama 本地模型
+- 扫描本地 `.gguf`、`.safetensors`、`.ckpt` 模型文件
+- 检测 Claude Code、Codex CLI、MiMo Code 等 CLI 编程助手
 - 启动工具
 - 停止工具
 - 打开 Web UI
+- 打开 CLI 工具终端
 - 打开工具目录
 - 手动添加工具
 - 导入/导出本地配置
@@ -69,6 +72,23 @@ xattr -dr com.apple.quarantine "/Applications/AI Hub Manager.app"
 - Fooocus：`7865` 端口和常见目录
 - Pinokio、AnythingLLM、Jan、Cherry Studio
 - Cursor、VS Code 等开发 AI 工具
+- Claude Code：`claude` 命令、`@anthropic-ai/claude-code` 全局 npm 包、`.claude` 配置目录
+- Codex CLI (OpenAI)：`codex` 命令、`@openai/codex` 全局 npm 包、`.codex` 配置目录
+- MiMo Code：`mimo` 命令、`@mimo-ai/cli` 全局 npm 包、可选 `.mimo` / `.config/mimo` 配置目录
+
+## 本地模型文件扫描
+
+模型扫描不会全盘搜索，只扫描已知本地 AI 工具目录，并且只识别 `.gguf`、`.safetensors`、`.ckpt` 文件：
+
+- Ollama：优先读取 `http://localhost:11434/api/tags`，不可用时扫描 `%USERPROFILE%\.ollama\models`
+- LM Studio：扫描 `%USERPROFILE%\.cache\lm-studio\models`，目录不存在时尝试 `http://localhost:1234/v1/models`
+- HuggingFace 缓存：`%USERPROFILE%\.cache\huggingface\hub`
+- ComfyUI：已检测安装目录下的 `models\checkpoints`、`models\loras`、`models\vae`
+- Stable Diffusion WebUI / Fooocus：已检测安装目录下的 `models\Stable-diffusion`
+
+`.safetensors` 和 `.gguf` 只读取文件头部元数据，解析失败时会降级展示文件名和大小，不会中断整体扫描。
+
+检测器 manifest 字段说明见 [docs/DETECTORS.md](docs/DETECTORS.md)。
 
 ## 截图
 

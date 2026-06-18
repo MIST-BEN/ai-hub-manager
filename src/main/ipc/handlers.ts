@@ -1,12 +1,14 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import type { OpenDialogOptions, SaveDialogOptions } from 'electron';
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { AITool, ManualToolInput, ScanSettings, ToolActionResult } from '@shared/aiTool';
 import { scanAll } from '../scanner';
+import { scanLocalModels } from '../scanner/models';
 import { scanProcesses, type ProcessInfo } from '../scanner/processes';
+import { getCliAgentCommand } from '../scanner/tools/cliAgents';
 import { configStore } from '../storage/configStore';
 
 const execFileAsync = promisify(execFile);
@@ -25,6 +27,14 @@ function getOwnerWindow(): BrowserWindow | undefined {
 }
 
 function getFolderPath(tool: AITool): string | undefined {
+  if (tool.configPath && path.isAbsolute(tool.configPath)) {
+    try {
+      return fs.statSync(tool.configPath).isDirectory() ? tool.configPath : path.dirname(tool.configPath);
+    } catch {
+      // Fall through to install and executable paths.
+    }
+  }
+
   if (tool.installPath) {
     return path.extname(tool.installPath).toLowerCase() === '.app' ? path.dirname(tool.installPath) : tool.installPath;
   }
@@ -230,6 +240,59 @@ async function stopTool(tool: AITool): Promise<ToolActionResult> {
   };
 }
 
+function getTerminalCwd(): string | undefined {
+  return getSafeCwd(process.env.USERPROFILE || process.env.HOME);
+}
+
+function detachChild(child: ChildProcess): void {
+  child.once('error', () => undefined);
+  child.unref();
+}
+
+async function openTerminalForTool(tool: AITool): Promise<ToolActionResult> {
+  const command = getCliAgentCommand(tool.id);
+  if (!command) {
+    return {
+      ok: false,
+      message: 'This tool is not a known CLI programming agent.'
+    };
+  }
+
+  const cwd = getTerminalCwd();
+  try {
+    if (process.platform === 'win32') {
+      const child = spawn('powershell.exe', ['-NoExit', '-NoProfile'], {
+        cwd,
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: false
+      });
+      detachChild(child);
+      return { ok: true, message: `Opened a terminal. Run "${command} --help" to use ${tool.name}.` };
+    }
+
+    if (process.platform === 'darwin') {
+      const args = cwd ? ['-a', 'Terminal', cwd] : ['-a', 'Terminal'];
+      const child = spawn('open', args, { detached: true, stdio: 'ignore' });
+      detachChild(child);
+      return { ok: true, message: `Opened a terminal. Run "${command} --help" to use ${tool.name}.` };
+    }
+
+    const child = spawn('x-terminal-emulator', [], {
+      cwd,
+      detached: true,
+      stdio: 'ignore'
+    });
+    detachChild(child);
+    return { ok: true, message: `Opened a terminal. Run "${command} --help" to use ${tool.name}.` };
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : String(error)
+    };
+  }
+}
+
 export function registerIpcHandlers(): void {
   ipcMain.handle('scan:all', async () => {
     const config = await configStore.load();
@@ -256,6 +319,8 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('tool:stop', async (_event, tool: AITool) => stopTool(tool));
 
+  ipcMain.handle('tool:openTerminal', async (_event, tool: AITool) => openTerminalForTool(tool));
+
   ipcMain.handle('tool:openWeb', async (_event, url: string): Promise<ToolActionResult> => {
     const safeUrl = normalizeLocalWebUrl(url);
     if (!safeUrl) {
@@ -278,6 +343,12 @@ export function registerIpcHandlers(): void {
 
     const errorMessage = await shell.openPath(folderPath);
     return errorMessage ? { ok: false, message: errorMessage } : { ok: true, message: 'Opened folder.' };
+  });
+
+  ipcMain.handle('models:scan', async (event, tools: AITool[] = []) => {
+    return scanLocalModels(tools, (progress) => {
+      event.sender.send('models:scanProgress', progress);
+    });
   });
 
   ipcMain.handle('config:export', async (): Promise<ToolActionResult> => {

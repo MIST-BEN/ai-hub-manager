@@ -5,8 +5,11 @@ import type { CommandInfo } from '@shared/aiTool';
 const execFileAsync = promisify(execFile);
 
 const VERSION_ARGS: Record<string, string[]> = {
+  claude: ['--version'],
+  codex: ['--version'],
   docker: ['--version'],
   git: ['--version'],
+  mimo: ['--version'],
   node: ['--version'],
   npm: ['--version'],
   ollama: ['--version'],
@@ -28,6 +31,31 @@ export async function runCommand(
     stdout: String(stdout ?? ''),
     stderr: String(stderr ?? '')
   };
+}
+
+export async function runCommandAllowFailure(
+  command: string,
+  args: string[] = [],
+  timeoutMs = 5000
+): Promise<{ stdout: string; stderr: string; exitCode?: number }> {
+  try {
+    return {
+      ...(await runCommand(command, args, timeoutMs)),
+      exitCode: 0
+    };
+  } catch (error) {
+    const childError = error as NodeJS.ErrnoException & {
+      stdout?: string | Buffer;
+      stderr?: string | Buffer;
+      code?: number | string;
+    };
+
+    return {
+      stdout: String(childError.stdout ?? ''),
+      stderr: String(childError.stderr ?? childError.message ?? ''),
+      exitCode: typeof childError.code === 'number' ? childError.code : undefined
+    };
+  }
 }
 
 export async function findCommandPath(command: string): Promise<string | undefined> {

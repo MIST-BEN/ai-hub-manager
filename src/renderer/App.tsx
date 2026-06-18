@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { AITool, AppConfig, ManualToolInput, ScanResult, ToolActionResult } from './types/aiTool';
+import type { AITool, AppConfig, ManualToolInput, ModelScanDirectoryResult, ModelScanResult, ScanResult, ToolActionResult } from './types/aiTool';
 import AddTool from './pages/AddTool';
 import Dashboard from './pages/Dashboard';
 import Settings from './pages/Settings';
@@ -10,10 +10,33 @@ function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function createEmptyModelScanResult(): ModelScanResult {
+  return {
+    models: [],
+    directories: [],
+    scannedAt: new Date().toISOString(),
+    durationMs: 0,
+    errors: []
+  };
+}
+
+function mergeModelProgress(previous: ModelScanResult | null, progress: ModelScanDirectoryResult): ModelScanResult {
+  const base = previous ?? createEmptyModelScanResult();
+  const directories = [...base.directories.filter((directory) => directory.id !== progress.id), progress];
+  return {
+    ...base,
+    directories,
+    models: directories.flatMap((directory) => directory.models),
+    errors: directories.filter((directory) => directory.error).map((directory) => `${directory.sourceToolName}: ${directory.error}`)
+  };
+}
+
 export default function App() {
   const [activePage, setActivePage] = useState<AppPage>('dashboard');
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [scanResult, setScanResult] = useState<ScanResult | null>(null);
+  const [modelScanResult, setModelScanResult] = useState<ModelScanResult | null>(null);
+  const [modelScanLoading, setModelScanLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
 
@@ -43,6 +66,14 @@ export default function App() {
       setLoading(false);
     }
   }, [loadConfig, showNotice]);
+
+  useEffect(() => {
+    const unsubscribe = window.aiHub.onModelScanProgress((progress) => {
+      setModelScanResult((current) => mergeModelProgress(current, progress));
+    });
+
+    return unsubscribe;
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -75,8 +106,23 @@ export default function App() {
 
   const tools = useMemo(() => scanResult?.tools ?? [], [scanResult]);
 
+  const refreshModelScan = useCallback(async () => {
+    setModelScanLoading(true);
+    setModelScanResult(createEmptyModelScanResult());
+
+    try {
+      const result = (await window.aiHub.scanModels(tools)) as ModelScanResult;
+      setModelScanResult(result);
+      showNotice('success', `模型扫描完成：发现 ${result.models.length} 个模型文件。`);
+    } catch (error) {
+      showNotice('error', `模型扫描失败：${getErrorMessage(error)}`);
+    } finally {
+      setModelScanLoading(false);
+    }
+  }, [showNotice, tools]);
+
   const runToolAction = useCallback(
-    async (action: 'launch' | 'stop' | 'openWeb' | 'openFolder' | 'remove', tool: AITool) => {
+    async (action: 'launch' | 'stop' | 'openWeb' | 'openFolder' | 'openTerminal' | 'remove', tool: AITool) => {
       try {
         let result: ToolActionResult | AppConfig;
 
@@ -97,6 +143,8 @@ export default function App() {
           result = (await window.aiHub.openWeb(url)) as ToolActionResult;
         } else if (action === 'openFolder') {
           result = (await window.aiHub.openFolder(tool)) as ToolActionResult;
+        } else if (action === 'openTerminal') {
+          result = (await window.aiHub.openTerminal(tool)) as ToolActionResult;
         } else {
           const confirmed = window.confirm(`确定移除手动工具 ${tool.name} 吗？`);
           if (!confirmed) {
@@ -203,7 +251,11 @@ export default function App() {
             onStop={(tool) => runToolAction('stop', tool)}
             onOpenWeb={(tool) => runToolAction('openWeb', tool)}
             onOpenFolder={(tool) => runToolAction('openFolder', tool)}
+            onOpenTerminal={(tool) => runToolAction('openTerminal', tool)}
             onRemove={(tool) => runToolAction('remove', tool)}
+            modelScanResult={modelScanResult}
+            modelScanLoading={modelScanLoading}
+            onScanModels={refreshModelScan}
           />
         ) : null}
         {activePage === 'add' ? <AddTool onAdd={addManualTool} /> : null}

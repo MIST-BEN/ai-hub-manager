@@ -7,6 +7,7 @@ import { scanDockerContainers } from './docker';
 import { DEFAULT_AI_PORTS, scanPorts } from './ports';
 import { scanProcesses } from './processes';
 import type { ScannerContext } from './types';
+import { detectCliAgents } from './tools/cliAgents';
 import { detectComfyUI } from './tools/comfyui';
 import { detectDesktopApps } from './tools/desktopApps';
 import { detectLMStudio } from './tools/lmstudio';
@@ -27,6 +28,7 @@ const detectorList = [
   detectComfyUI,
   detectStableDiffusion,
   detectFooocus,
+  detectCliAgents,
   detectDesktopApps
 ];
 
@@ -74,7 +76,8 @@ function refreshManualTool(tool: AITool, context: ScannerContext): AITool {
       launch: Boolean(tool.executablePath),
       stop: matchingProcesses.length > 0,
       openWeb: Boolean(tool.urls?.length),
-      openFolder: Boolean(tool.installPath || tool.executablePath)
+      openFolder: Boolean(tool.installPath || tool.executablePath),
+      openTerminal: false
     },
     lastDetectedAt: context.scannedAt,
     source: 'manual'
@@ -101,13 +104,14 @@ function mergeTools(tools: AITool[]): AITool[] {
         launch: existing.actions.launch || tool.actions.launch,
         stop: existing.actions.stop || tool.actions.stop,
         openWeb: existing.actions.openWeb || tool.actions.openWeb,
-        openFolder: existing.actions.openFolder || tool.actions.openFolder
+        openFolder: existing.actions.openFolder || tool.actions.openFolder,
+        openTerminal: existing.actions.openTerminal || tool.actions.openTerminal
       }
     });
   }
 
   return Array.from(map.values()).sort((a, b) => {
-    const statusOrder = { online: 0, installed: 1, offline: 2, unknown: 3 };
+    const statusOrder = { online: 0, installed: 1, offline: 2, unknown: 3, 'not-installed': 4 };
     return statusOrder[a.status] - statusOrder[b.status] || a.name.localeCompare(b.name);
   });
 }
@@ -118,7 +122,7 @@ function createSummary(tools: AITool[], dockerContainers: ScanResult['dockerCont
     totalTools: tools.length,
     onlineTools: tools.filter((tool) => tool.status === 'online').length,
     installedTools: tools.filter((tool) => tool.status === 'installed').length,
-    offlineOrUnknownTools: tools.filter((tool) => tool.status === 'offline' || tool.status === 'unknown').length,
+    offlineOrUnknownTools: tools.filter((tool) => tool.status === 'offline' || tool.status === 'unknown' || tool.status === 'not-installed').length,
     localModels: modelNames.size,
     dockerContainers: dockerContainers.length
   };
@@ -131,7 +135,7 @@ export async function scanAll(options: ScanAllOptions = {}): Promise<ScanResult>
   const customPorts = options.customPorts ?? [];
   const portsToScan = Array.from(new Set([...DEFAULT_AI_PORTS, ...customPorts]));
 
-  const commands = await safe('命令扫描失败', scanCommands(['ollama', 'python', 'docker', 'git', 'node', 'npm']), [], errors);
+  const commands = await safe('命令扫描失败', scanCommands(['ollama', 'python', 'docker', 'git', 'node', 'npm', 'claude', 'codex', 'mimo']), [], errors);
   const dockerAvailable = commands.find((command) => command.name === 'docker')?.available === true;
 
   const [apps, processes, ports, dockerContainers] = await Promise.all([
